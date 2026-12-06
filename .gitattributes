@@ -1,0 +1,3 @@
+/classifier-fork/** text eol=lf
+/classifier-fork/integration.patch whitespace=-blank-at-eol,-space-before-tab
+/tests/check-freshrss.sh text eol=lf

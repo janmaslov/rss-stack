@@ -1,0 +1,180 @@
+<?php
+/** @var LlmClassificationExtension $this */
+$escape = static fn (string $value): string => htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+// FreshRSS stores category and subscription names HTML-encoded.
+$sourceName = static fn (string $value): string => htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE | ENT_HTML5, 'UTF-8', false);
+$action = _url('extension', 'configure', 'e', urlencode($this->getName()), '#', 'custom-feeds');
+$csrf = $escape(FreshRSS_Auth::csrfToken());
+$shared = $this->sharedRules();
+$sharedText = $shared;
+$sharedVersion = hash('sha256', $shared);
+if (Minz_Request::isPost() && Minz_Request::paramString('output_action') === 'shared' && !$this->outputSaved) {
+	// Even an edit identical to the latest rules can have been rejected as stale.
+	$sharedText = Minz_Request::paramString('shared_rules', plaintext: true, trim: false);
+	$sharedVersion = Minz_Request::paramString('shared_version');
+}
+$definitions = $this->outputDefinitions();
+$newOutput = $this->defaultOutput();
+foreach ($definitions as $definition) {
+	if (strcasecmp(trim($definition['name']), $newOutput['name']) === 0) {
+		$newOutput['name'] = '';
+		$newOutput['rules'] = '';
+		break;
+	}
+}
+
+$draft = $this->outputDraft;
+$editors = $definitions;
+if ($draft !== null) {
+	$editors[$draft['id']] = $draft;
+}
+$editors += ['' => $newOutput];
+
+$categories = FreshRSS_Factory::createCategoryDao()->listSortedCategories();
+$knownCategories = $knownFeeds = [];
+foreach ($categories as $category) {
+	$knownCategories[] = $category->id();
+	foreach ($category->feeds() as $feed) {
+		$knownFeeds[] = $feed->id();
+	}
+}
+?>
+<section id="custom-feeds">
+	<h2>Custom feeds</h2>
+	<p>Open <a href="<?= _url('configure', 'queries') ?>">Saved queries</a> to copy a custom feed’s private RSS link.</p>
+	<?php if ($this->outputMessage !== ''): ?>
+		<p class="alert" role="status"><?= $escape($this->outputMessage) ?></p>
+	<?php endif; ?>
+
+	<?php if ($this->outputPreview !== null): ?>
+		<h3>Preview changes<?= $draft !== null && $draft['name'] !== '' ? ' — ' . $escape($draft['name']) : '' ?></h3>
+		<?php if ($this->outputPreview === []): ?>
+			<p>No eligible recent articles to preview.</p>
+		<?php else: ?>
+			<table>
+				<caption>Up to five eligible recent articles</caption>
+				<thead><tr><th scope="col">Article</th><th scope="col">Before</th><th scope="col">After</th></tr></thead>
+				<tbody>
+				<?php foreach (array_slice($this->outputPreview, 0, 5) as $row): ?>
+					<tr>
+						<th scope="row"><?= $escape($row['title']) ?></th>
+						<td><?= $escape($row['before']) ?></td>
+						<td><?= $escape($row['after']) ?></td>
+					</tr>
+				<?php endforeach; ?>
+				</tbody>
+			</table>
+		<?php endif; ?>
+	<?php endif; ?>
+
+	<form method="post" action="<?= $action ?>">
+		<input type="hidden" name="_csrf" value="<?= $csrf ?>" />
+		<input type="hidden" name="output_action" value="shared" />
+		<input type="hidden" name="shared_version" value="<?= $escape($sharedVersion) ?>" />
+		<div class="form-group">
+			<label class="group-name" for="shared_rules">Shared rules</label>
+			<div class="group-controls">
+				<textarea class="w100" id="shared_rules" name="shared_rules" rows="4"><?= $escape($sharedText) ?></textarea>
+				<p class="help">Shared rules accept only <code>Skip:</code> lines. A matching shared rule overrides <code>Keep:</code> rules in every classified output.</p>
+			</div>
+		</div>
+		<div class="form-group form-actions"><div class="group-controls">
+			<button type="submit" class="btn">Save shared rules</button>
+		</div></div>
+	</form>
+
+	<?php foreach ($editors as $id => $output):
+		$id = (string)$id;
+		$saved = $definitions[$id] ?? null;
+		if ($draft !== null && $draft['id'] === $id) {
+			$version = $draft['version'];
+		} else {
+			$version = $saved === null ? '' : $this->outputVersion($saved);
+		}
+		$prefix = $id === '' ? 'output-new' : 'output-saved-' . $escape($id);
+		$selectedCategories = array_map('intval', $output['categories']);
+		$selectedFeeds = array_map('intval', $output['feeds']);
+	?>
+	<form method="post" action="<?= $action ?>">
+		<input type="hidden" name="_csrf" value="<?= $csrf ?>" />
+		<!-- Explicit submit buttons override this default when PHP parses the POST. -->
+		<input type="hidden" name="output_action" value="save" />
+		<input type="hidden" name="output_id" value="<?= $escape($id) ?>" />
+		<input type="hidden" name="output_version" value="<?= $escape($version) ?>" />
+		<fieldset>
+			<legend><?= $id === '' ? 'New custom feed' : $escape($saved['name'] ?? $output['name']) ?></legend>
+			<div class="form-group">
+				<label class="group-name" for="<?= $prefix ?>-name">Feed name</label>
+				<div class="group-controls">
+					<input class="w100" type="text" id="<?= $prefix ?>-name" name="output_name" value="<?= $escape($output['name']) ?>" required />
+				</div>
+			</div>
+			<div class="form-group">
+				<label class="group-name" for="<?= $prefix ?>-rules">Reading rules</label>
+				<div class="group-controls">
+					<textarea class="w100" id="<?= $prefix ?>-rules" name="output_rules" rows="6" required><?= $escape($output['rules']) ?></textarea>
+					<p class="help">Write one rule per line. Include at least one <code>Keep:</code> rule that applies to all selected sources.</p>
+					<pre>Keep: Reported decisions that change how public services operate.
+Skip: Speculation about decisions that have yet to be made.</pre>
+				</div>
+			</div>
+			<div class="form-group">
+				<label class="group-name" for="<?= $prefix ?>-categories">Categories</label>
+				<div class="group-controls">
+					<select class="w100" multiple id="<?= $prefix ?>-categories" name="output_categories[]">
+						<?php foreach ($categories as $category): ?>
+							<option value="<?= $category->id() ?>"<?= in_array($category->id(), $selectedCategories, true) ? ' selected' : '' ?>><?= $sourceName($category->name()) ?></option>
+						<?php endforeach; ?>
+						<?php foreach (array_diff($selectedCategories, $knownCategories) as $missingId): ?>
+							<option value="<?= $missingId ?>" selected>Removed category #<?= $missingId ?></option>
+						<?php endforeach; ?>
+					</select>
+				</div>
+			</div>
+			<div class="form-group">
+				<label class="group-name" for="<?= $prefix ?>-feeds">Subscriptions</label>
+				<div class="group-controls">
+					<select class="w100" multiple id="<?= $prefix ?>-feeds" name="output_feeds[]">
+						<?php foreach ($categories as $category): ?>
+							<?php if ($category->feeds() !== []): ?>
+								<optgroup label="<?= $sourceName($category->name()) ?>">
+									<?php foreach ($category->feeds() as $feed): ?>
+										<option value="<?= $feed->id() ?>"<?= in_array($feed->id(), $selectedFeeds, true) ? ' selected' : '' ?>><?= $sourceName($feed->name()) ?></option>
+									<?php endforeach; ?>
+								</optgroup>
+							<?php endif; ?>
+						<?php endforeach; ?>
+						<?php foreach (array_diff($selectedFeeds, $knownFeeds) as $missingId): ?>
+							<option value="<?= $missingId ?>" selected>Removed feed #<?= $missingId ?></option>
+						<?php endforeach; ?>
+					</select>
+					<p class="help">Choose categories or individual subscriptions. Leave both lists empty to use all filtered subscriptions.</p>
+					<label class="checkbox">
+						<input type="checkbox" name="output_passthrough" value="1"<?= $output['passthrough'] ? ' checked' : '' ?> />
+						Also classify “Always include” subscriptions within the selected categories or subscriptions
+					</label>
+					<p class="help">This option requires at least one selected category or subscription.</p>
+				</div>
+			</div>
+			<div class="form-group">
+				<div class="group-controls">
+					<label class="checkbox">
+						<input type="checkbox" name="output_enabled" value="1"<?= $output['enabled'] ? ' checked' : '' ?> />
+						Enable this feed
+					</label>
+					<?php if ($saved !== null && $saved['enabled']): ?>
+						<p class="help">To delete this feed, disable it and save your change first.</p>
+					<?php endif; ?>
+				</div>
+			</div>
+			<div class="form-group form-actions"><div class="group-controls">
+				<button type="submit" class="btn btn-important" name="output_action" value="save">Save feed</button>
+				<button type="submit" class="btn" name="output_action" value="preview">Preview changes</button>
+				<?php if ($saved !== null && !$saved['enabled']): ?>
+					<button type="submit" class="btn btn-attention confirm" name="output_action" value="delete" formnovalidate>Delete feed</button>
+				<?php endif; ?>
+			</div></div>
+		</fieldset>
+	</form>
+	<?php endforeach; ?>
+</section>

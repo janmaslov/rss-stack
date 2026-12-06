@@ -1,0 +1,46 @@
+<?php
+declare(strict_types=1);
+/** @var RssCurationExtension $this */
+$action = _url('extension', 'configure', 'e', urlencode($this->getName()));
+$categories = FreshRSS_Factory::createCategoryDao()->listSortedCategories();
+?>
+<p>The Add feed form imports the first articles using their RSS text. Enable Retrieve full text to expand new or revised stories from publications that send teasers.</p>
+<?php foreach ($categories as $category):
+	$categoryFilter = $category->attributeArray(RssCurationExtension::SETTINGS)['filter'] ?? true; ?>
+<section>
+	<h2><?= htmlspecialchars($category->name(), ENT_QUOTES | ENT_SUBSTITUTE | ENT_HTML5, 'UTF-8', false) ?></h2>
+	<form action="<?= $action ?>" method="post">
+		<input type="hidden" name="_csrf" value="<?= FreshRSS_Auth::csrfToken() ?>" />
+		<input type="hidden" name="scope" value="category" />
+		<input type="hidden" name="id" value="<?= $category->id() ?>" />
+		<label>Reading rules for this category
+			<select name="filter">
+				<option value="on" <?= $categoryFilter ? 'selected' : '' ?>>Apply</option>
+				<option value="off" <?= $categoryFilter ? '' : 'selected' ?>>Always include</option>
+			</select>
+		</label>
+		<button class="btn" type="submit">Save category</button>
+	</form>
+	<?php foreach ($category->feeds() as $feed):
+		$settings = $feed->attributeArray(RssCurationExtension::SETTINGS) ?? [];
+		$filter = $settings['filter'] ?? null; ?>
+	<form action="<?= $action ?>" method="post">
+		<input type="hidden" name="_csrf" value="<?= FreshRSS_Auth::csrfToken() ?>" />
+		<input type="hidden" name="scope" value="feed" />
+		<input type="hidden" name="id" value="<?= $feed->id() ?>" />
+		<fieldset>
+			<legend><?= htmlspecialchars($feed->name(), ENT_QUOTES | ENT_SUBSTITUTE | ENT_HTML5, 'UTF-8', false) ?></legend>
+			<label><input type="checkbox" name="enrich" value="1" <?= !empty($settings['enrich']) ? 'checked' : '' ?> /> Retrieve full text</label>
+			<label>Reading rules
+				<select name="filter">
+					<option value="inherit" <?= $filter === null ? 'selected' : '' ?>>Use category default (<?= $categoryFilter ? 'apply' : 'always include' ?>)</option>
+					<option value="on" <?= $filter === true ? 'selected' : '' ?>>Apply</option>
+					<option value="off" <?= $filter === false ? 'selected' : '' ?>>Always include</option>
+				</select>
+			</label>
+			<button class="btn" type="submit">Save subscription</button>
+		</fieldset>
+	</form>
+	<?php endforeach ?>
+</section>
+<?php endforeach ?>

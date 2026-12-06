@@ -1,0 +1,49 @@
+--- a/extension.php
++++ b/extension.php
+@@ -2,7 +2,11 @@
+ 
+ declare(strict_types=1);
+ 
++require_once __DIR__ . '/CurationOutputs.php';
++
+ final class LlmClassificationExtension extends Minz_Extension {
++	use CurationOutputs;
++
+ 	private const DEFAULT_MODEL = 'gpt-4o-mini';
+ 	private const DEFAULT_TIMEOUT = 30;
+ 	private const DEFAULT_MAX_CONTENT_LENGTH = 4000;
+@@ -24,6 +28,7 @@
+ 		}
+ 		$this->registerTranslates();
+ 		$this->registerHook(Minz_HookType::EntryBeforeInsert, $this->classifyEntry(...));
++		$this->registerHook(Minz_HookType::EntryBeforeInsert, $this->classifyOutputs(...), 5);
+ 
+ 		if ($this->getUserConfigurationString('api_url') === null) {
+ 			$this->setUserConfigurationValue('api_url', '');
+@@ -67,7 +72,7 @@
+ 	public function handleConfigureAction(): void {
+ 		$this->registerTranslates();
+ 
+-		if (Minz_Request::isPost()) {
++		if (Minz_Request::isPost() && !$this->handleOutputAction()) {
+ 			$apiUrl = trim(Minz_Request::paramString('api_url', plaintext: true));
+ 			$apiUrl = preg_replace('#/chat/completions/?$#i', '', $apiUrl) ?? $apiUrl;
+ 			$this->setUserConfigurationValue('api_url', $apiUrl);
+@@ -120,8 +125,8 @@
+ 	/**
+ 	 * Build the user prompt by replacing placeholders with entry values.
+ 	 */
+-	private function buildUserPrompt(FreshRSS_Entry $entry): string {
+-		$template = $this->getFile(self::PROMPT_FILENAME) ?? '';
++	private function buildUserPrompt(FreshRSS_Entry $entry, ?string $template = null): string {
++		$template ??= $this->curatedTemplate();
+ 		if ($template === '') {
+ 			return '';
+ 		}
+--- a/configure.phtml
++++ b/configure.phtml
+@@ -148,3 +148,4 @@
+ 		</div>
+ 	</div>
+ </form>
++<?php require __DIR__ . '/outputs.phtml'; ?>

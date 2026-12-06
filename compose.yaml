@@ -1,0 +1,62 @@
+services:
+  freshrss:
+    image: freshrss/freshrss:latest
+    restart: unless-stopped
+    ports:
+      - "${FRESHRSS_BIND:-127.0.0.1}:${FRESHRSS_PORT:-8080}:80"
+    volumes:
+      - "${RSS_APPDATA:?Set RSS_APPDATA}/freshrss:/var/www/FreshRSS/data"
+      - "${RSS_PROJECT_DIR:-.}/xExtension-RssCuration:/var/www/FreshRSS/extensions/xExtension-RssCuration:ro"
+      - type: bind
+        source: "${LLM_EXTENSION_DIR:-${RSS_PROJECT_DIR:-.}/.build/xExtension-LlmClassification}"
+        target: /var/www/FreshRSS/extensions/xExtension-LlmClassification
+        read_only: true
+        bind:
+          create_host_path: false
+      - "${RSS_PROJECT_DIR:-.}/decision-adapter/decision.php:/opt/rss-curation/v1/chat/completions:ro"
+      - "${RSS_PROJECT_DIR:-.}/decision-adapter/apache.conf:/etc/apache2/conf-enabled/rss-curation.conf:ro"
+    environment:
+      TZ: ${TZ:-Europe/Zurich}
+      CRON_MIN: "${CRON_MIN-7,22,37,52}"
+      CRAWL4AI_API_TOKEN: ${CRAWL4AI_API_TOKEN:?Set CRAWL4AI_API_TOKEN}
+      INTERNAL_HOST_ALLOWLIST: "127.0.0.1:8189"
+      CURATION_LOG_SCORES: ${CURATION_LOG_SCORES:-0}
+
+  crawl4ai:
+    image: unclecode/crawl4ai:latest
+    restart: unless-stopped
+    shm_size: 1gb
+    environment:
+      CRAWL4AI_API_TOKEN: ${CRAWL4AI_API_TOKEN:?Set CRAWL4AI_API_TOKEN}
+
+  llama:
+    image: ghcr.io/ggml-org/llama.cpp:server-cuda
+    restart: unless-stopped
+    volumes:
+      - "${RSS_APPDATA:?Set RSS_APPDATA}/models:/models:ro"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    command:
+      - "-m"
+      - "/models/${MODEL_FILE:-vllm-d3-flash-Q4_K_M.gguf}"
+      - "-ngl"
+      - "all"
+      - "-np"
+      - "1"
+      - "-c"
+      - "4096"
+      - "-b"
+      - "2048"
+      - "-ub"
+      - "2048"
+      - "--host"
+      - "0.0.0.0"
+      - "--port"
+      - "8080"
+      - "--offline"
+      - "--no-webui"

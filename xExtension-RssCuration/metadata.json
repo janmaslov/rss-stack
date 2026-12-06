@@ -1,0 +1,9 @@
+{
+  "name": "RSS Curation",
+  "author": "xen",
+  "description": "Retrieve full text per subscription and select which articles go to LLM Classification.",
+  "version": "0.2.0",
+  "entrypoint": "RssCuration",
+  "type": "user",
+  "compatibility": "1.31.0"
+}
