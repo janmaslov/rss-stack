@@ -31,17 +31,19 @@ if ($draft !== null) {
 $editors += ['' => $newOutput];
 
 $categories = FreshRSS_Factory::createCategoryDao()->listSortedCategories();
-$knownCategories = $knownFeeds = [];
+$knownCategories = $knownFeeds = $publicationFeeds = [];
 foreach ($categories as $category) {
 	$knownCategories[] = $category->id();
-	foreach ($category->feeds() as $feed) {
+	$publicationFeeds[$category->id()] = array_filter($category->feeds(),
+		static fn($feed) => $feed->attributeString(CurationSubscriptions::KEY) === null);
+	foreach ($publicationFeeds[$category->id()] as $feed) {
 		$knownFeeds[] = $feed->id();
 	}
 }
 ?>
 <section id="custom-feeds">
 	<h2>Custom feeds</h2>
-	<p>Open <a href="<?= _url('configure', 'queries') ?>">Saved queries</a> to copy a custom feed’s private RSS link.</p>
+	<p>Enabled feeds sync to your reader as subscriptions under Reading lists. Open <a href="<?= _url('configure', 'queries') ?>">Saved queries</a> to copy a custom feed’s private RSS link.</p>
 	<?php if ($this->outputMessage !== ''): ?>
 		<p class="alert" role="status"><?= $escape($this->outputMessage) ?></p>
 	<?php endif; ?>
@@ -136,9 +138,9 @@ Skip: Speculation about decisions that have yet to be made.</pre>
 				<div class="group-controls">
 					<select class="w100" multiple id="<?= $prefix ?>-feeds" name="output_feeds[]">
 						<?php foreach ($categories as $category): ?>
-							<?php if ($category->feeds() !== []): ?>
+							<?php if ($publicationFeeds[$category->id()] !== []): ?>
 								<optgroup label="<?= $sourceName($category->name()) ?>">
-									<?php foreach ($category->feeds() as $feed): ?>
+									<?php foreach ($publicationFeeds[$category->id()] as $feed): ?>
 										<option value="<?= $feed->id() ?>"<?= in_array($feed->id(), $selectedFeeds, true) ? ' selected' : '' ?>><?= $sourceName($feed->name()) ?></option>
 									<?php endforeach; ?>
 								</optgroup>

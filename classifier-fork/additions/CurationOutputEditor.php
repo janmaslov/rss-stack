@@ -192,6 +192,10 @@ trait CurationOutputEditor {
 		} finally {
 			fclose($lock);
 		}
+		if ($action !== 'shared') {
+			// A failed subscription update is retried by the ordinary refresh job.
+			(new CurationSubscriptions())->synchronize();
+		}
 	}
 
 	private function outputSearch(string $id): string {

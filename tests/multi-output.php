@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require __DIR__ . '/bootstrap.php';
+require __DIR__ . '/reading-lists.php';
 
 function outputPost(array $fields): void {
     configure('LLM Classification', $fields);
@@ -134,6 +135,8 @@ $notebookEntries = [$entries['multi-both'], $entries['multi-minor'], $entries['m
 checkPublished($curated, $curatedToken);
 checkPublished($importantEntries, $importantToken);
 checkPublished($notebookEntries, $notebookToken);
+checkReadingLists(['curated' => 'Curated', $important => 'Important', $notebook => 'Notebook'], $entries['multi-both']);
+$importantSubscription = subscriptionFor($important)->id();
 check(in_array('rss-curation-failed-output-' . $important, $entries['multi-outage']->tags(), true)
     && in_array('rss-curation-failed-classification', $entries['multi-base-outage']->tags(), true),
     'Unavailable decisions were not distinguishable from an editorial skip');
@@ -227,6 +230,8 @@ checkPublished([$entries['multi-world']], $readerQuery['token']);
 $edit['output_rules'] = $draftRule . "\nSkip [Other publication]: It is commentary.";
 outputPost($edit);
 $saved = $ext->outputDefinitions()[$important];
+check(subscriptionFor($important)?->id() === $importantSubscription && subscriptionFor($important)->name() === htmlspecialchars($saved['name'], ENT_QUOTES),
+	'Renaming the subscription changed its ID or left a stale title');
 check($saved['rules'] === $edit['output_rules'], 'Edited rules were not saved');
 check($saved['token'] === $importantToken && $saved['query_id'] === $importantQueryId
     && ($settings->queries[$importantQueryId]['token'] ?? null) === $importantToken
@@ -247,11 +252,16 @@ checkPublished($curated, $curatedToken);
 checkPublished($notebookEntries, $notebookToken);
 echo "PASS  rename, stale editor protection, explicit pass-through, unchanged refresh and one crawl on publisher revision\n";
 
+$retiringFeed = subscriptionFor($notebook);
+$retiringCopy = $entryDao->searchByGuid($retiringFeed->id(), $minor->id());
+check($retiringCopy !== null && $entryDao->markFavorite($retiringCopy->id(), true) !== false, 'Missing favourite on retiring list');
 $disable = editFields($ext, $notebook);
 unset($disable['output_enabled']);
 outputPost($disable);
 check(!$ext->outputDefinitions()[$notebook]['enabled'], 'Unchecking enabled did not disable the output');
 checkRevoked($notebookToken);
+check(subscriptionFor($notebook) === null && $entryDao->searchById($minor->id())->isFavorite(),
+	'Retiring a list lost its favourite or retained its subscription');
 $disabled = refreshWithCalls($ids['multi-disabled'], 'multi-disabled', ['curated', 'draft']);
 $curated[] = $disabled;
 outputPost(['output_enabled' => '1'] + editFields($ext, $notebook));

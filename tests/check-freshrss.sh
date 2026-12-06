@@ -16,7 +16,7 @@ container=$("$engine" create --network none \
     -e CRAWL4AI_URL=http://127.0.0.1:8190 -e LLAMA_URL=http://127.0.0.1:8190 \
     -e CRAWL4AI_API_TOKEN=fixture-token \
     -e 'FRESHRSS_INSTALL=--default-user tester --db-type sqlite --api-enabled --base-url http://127.0.0.1' \
-    -e 'FRESHRSS_USER=--user tester --password isolated-test --no-default-feeds' "$image")
+    -e 'FRESHRSS_USER=--user tester --password isolated-test --api-password reader-test --no-default-feeds' "$image")
 trap '"$engine" rm -fv "$container" >/dev/null' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM

@@ -6,7 +6,7 @@ FreshRSS stores articles in SQLite and serves a shared RSS feed for NetNewsWire.
 
 Open **rss-curation** in Compose Manager Plus to manage and update the stack. The WebUI link uses `https://freshrss.xen.maslov.io`. The reverse proxy upstream is `http://192.168.1.9:8787`. Only FreshRSS publishes a host port. The project has autostart enabled.
 
-The Compose file is at `/mnt/user/appdata/rss-curation/stack/compose.yaml`. FreshRSS stores the database and settings under `/mnt/user/appdata/rss-curation/freshrss`. The reading account is `reader`. Under **Settings → User queries → Curated**, copy the private RSS link and append `&nb=100` to subscribe in NetNewsWire. Treat this link as a password.
+The Compose file is at `/mnt/user/appdata/rss-curation/stack/compose.yaml`. FreshRSS stores the database and settings under `/mnt/user/appdata/rss-curation/freshrss`. The reading account is `reader`. NetNewsWire accounts connected to FreshRSS receive Curated and enabled custom subscriptions under **Reading lists**. Private RSS links in **Settings → User queries** are also available for standalone readers. Treat those links as passwords.
 
 **Important** is also enabled for `reader`. Copy its private link from **Settings → User queries → Important** and edit its rules under **Extensions → LLM Classification → Custom feeds**. It starts with new or revised articles from subscriptions that apply reading rules.
 
@@ -82,6 +82,14 @@ Daring Fireball retains its native commentary. Stratechery uses the public feed 
 Game Informer uses the full RSS feed so announcements filed as previews and historical features can qualify. All classified publications use the same five reading rules, including the rules for gameplay coverage, factual release catalogs and articles that repeat sales claims. [Editable reading rules and feed comparisons](curation_design.md#steering-decisions)
 
 ## Publish to NetNewsWire
+
+Connect NetNewsWire using its **FreshRSS** account type, with the Reader API endpoint `https://freshrss.xen.maslov.io/api/greader.php`, your username and your API password. On sync, the account receives **Curated** and each enabled custom feed in **Reading lists**. The classifier editor creates and renames these subscriptions. Disabling or deleting a list withdraws it from the account. Re-enabling it recreates its subscription from the stored selections.
+
+After a publisher refresh, the extension evaluates the saved queries against stored entries. Each selected article gets a reader entry linked to the publisher ID. Shared lists reuse the stored body and decision. A matching article can appear multiple times in All Unread. NetNewsWire’s individual and batch read/unread actions propagate across the linked entries at sync. Readers that use the separate Google Reader `mark-all-as-read` command update only the targeted stream.
+
+Manual **Include** and **Exclude** on an original take effect in the subscriptions at the next refresh. Applying either label to a copy forwards it to its publisher original at refresh. Exclude withdraws all matching copies from the server. A starred copy transfers its bookmark to the existing publisher original when withdrawn, including on list retirement. Previously downloaded items can remain in a client’s local archive.
+
+### Standalone RSS links
 
 **Curated** uses the reading account’s main rules. To add **Important** as a second subscription, open **Extensions → LLM Classification → Custom feeds**, preview its rules against stored articles, and save it. Each output has its own private RSS URL. [Curated and Important workflow](curation_design.md)
 

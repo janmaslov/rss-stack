@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/CurationOutputEditor.php';
+require_once __DIR__ . '/CurationSubscriptions.php';
 
 trait CurationOutputs {
 	use CurationOutputEditor;
@@ -9,6 +10,31 @@ trait CurationOutputs {
 	private const OUTPUT_CONFIG = 'rss_curation_outputs';
 	private const OUTPUT_TAG = 'rss-curation-output-';
 	private const ARTICLE_TEMPLATE = "Feed: {feed_name}\nTitle: {title}\nArticle: {content}";
+
+	private bool $sharingReadState = false;
+
+	private function registerSubscriptionHooks(): void {
+		$this->registerHook(Minz_HookType::FeedBeforeActualize, static fn(FreshRSS_Feed $feed) =>
+			$feed->attributeString(CurationSubscriptions::KEY) === null ? $feed : null);
+		$this->registerHook(Minz_HookType::FeedsAfterActualize, function (): void {
+			try {
+				(new CurationSubscriptions())->synchronize();
+			} catch (Throwable $error) {
+				Minz_Log::error('Reading lists: ' . $error->getMessage());
+			}
+		});
+		$this->registerHook(Minz_HookType::EntriesRead, function (array $ids, bool $read): void {
+			if ($this->sharingReadState) {
+				return;
+			}
+			$this->sharingReadState = true;
+			try {
+				(new CurationSubscriptions())->shareReadState($ids, $read);
+			} finally {
+				$this->sharingReadState = false;
+			}
+		});
+	}
 
 	public function outputDefinitions(): array {
 		return FreshRSS_Context::userConf()->attributeArray(self::OUTPUT_CONFIG)['outputs'] ?? [];
