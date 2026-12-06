@@ -1,0 +1,38 @@
+<?xml version='1.0' encoding='utf-8'?>
+<opml version="2.0">
+  <head>
+    <title>RSS curation starter feeds</title>
+  </head>
+  <body>
+    <outline text="Games">
+      <outline type="rss" text="Game Developer" xmlUrl="https://www.gamedeveloper.com/rss.xml" />
+      <outline type="rss" text="Game Informer" xmlUrl="https://gameinformer.com/rss.xml" />
+      <outline type="rss" text="GamesIndustry.biz" xmlUrl="https://www.gamesindustry.biz/feed" />
+      <outline type="rss" text="Siliconera" xmlUrl="https://www.siliconera.com/feed/" />
+    </outline>
+    <outline text="Technology">
+      <outline type="rss" text="VideoCardz" xmlUrl="https://videocardz.com/rss-feed" />
+      <outline type="rss" text="Wccftech" xmlUrl="https://wccftech.com/feed/" />
+      <outline type="rss" text="heise" xmlUrl="https://www.heise.de/rss/heise-atom.xml" />
+      <outline type="rss" text="Stratechery" xmlUrl="https://stratechery.com/feed/" />
+      <outline type="rss" text="LTT Labs" xmlUrl="https://www.lttlabs.com/articles/rss.xml" />
+      <outline type="rss" text="Daring Fireball" xmlUrl="https://daringfireball.net/feeds/main" />
+      <outline type="rss" text="Hacker News" xmlUrl="https://news.ycombinator.com/rss" />
+    </outline>
+    <outline text="Web development">
+      <outline type="rss" text="CSS-Tricks" xmlUrl="https://css-tricks.com/feed/" />
+      <outline type="rss" text="Smashing Magazine" xmlUrl="https://www.smashingmagazine.com/feed/" />
+    </outline>
+    <outline text="Swiss news">
+      <outline type="rss" text="SRF" xmlUrl="https://www.srf.ch/news/bnf/rss/1890" />
+      <outline type="rss" text="20 Minuten" xmlUrl="https://partner-feeds.20min.ch/rss/20minuten" />
+    </outline>
+    <outline text="Personal blogs">
+      <outline type="rss" text="jama.me" xmlUrl="https://jama.me/rss.xml" />
+      <outline type="rss" text="arslan.io" xmlUrl="https://arslan.io/rss/" />
+      <outline type="rss" text="Hypercritical" xmlUrl="https://hypercritical.co/feeds/main" />
+      <outline type="rss" text="Marco.org" xmlUrl="https://marco.org/rss" />
+      <outline type="rss" text="Josh Comeau" xmlUrl="https://www.joshwcomeau.com/rss.xml" />
+    </outline>
+  </body>
+</opml>
