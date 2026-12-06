@@ -8,6 +8,10 @@ Open **rss-curation** in Compose Manager Plus to manage and update the stack. Th
 
 The Compose file is at `/mnt/user/appdata/rss-curation/stack/compose.yaml`. FreshRSS stores the database and settings under `/mnt/user/appdata/rss-curation/freshrss`. The reading account is `reader`. Under **Settings → User queries → Curated**, copy the private RSS link and append `&nb=100` to subscribe in NetNewsWire. Treat this link as a password.
 
+**Important** is also enabled for `reader`. Copy its private link from **Settings → User queries → Important** and edit its rules under **Extensions → LLM Classification → Custom feeds**. It starts with new or revised articles from subscriptions that apply reading rules.
+
+Xen runs the stock `freshrss/freshrss` image. Compose mounts the assembled PHP extension from `stack/.build/xExtension-LlmClassification` read-only. The pre-fork reader data, original classifier, stack and Compose Manager project are archived under `/mnt/user/appdata/rss-curation/backups/pre-classifier-fork-20261206T212627Z/`, alongside the original manifest and the archive checksum. Restoring that manifest and recreating only FreshRSS switches the reader back to the retained upstream extension.
+
 ## How one article reaches the reader
 
 1. **FreshRSS fetches the subscription’s RSS or Atom feed.** The feed supplies the article identity, title, link and initial body. FreshRSS runs its `EntryBeforeInsert` hook when it imports a new or revised story. Extensions can change that entry before FreshRSS saves it. [FreshRSS extension hooks](https://freshrss.github.io/FreshRSS/en/developers/03_Backend/05_Extensions.html)
