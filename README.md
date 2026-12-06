@@ -1,6 +1,6 @@
 # RSS curation for Xen
 
-FreshRSS stores articles in SQLite and serves a shared RSS feed for NetNewsWire. A small FreshRSS extension retrieves full text for selected subscriptions using Crawl4AI and Readability. The LLM Classification extension sends the reader's rules to a PHP adapter, which calls D3 Flash through llama.cpp. The adapter uses FreshRSS's Apache process on loopback. Xen runs the three upstream images as the **rss-curation** project in Compose Manager Plus. [Design and test results](curation_design.md)
+FreshRSS stores articles in SQLite and syncs publisher and custom subscriptions to NetNewsWire. A small FreshRSS extension retrieves full text for selected subscriptions using Crawl4AI and Readability. The LLM Classification extension sends the reader's rules to a PHP adapter, which calls D3 Flash through llama.cpp. The adapter uses FreshRSS's Apache process on loopback. Xen runs the three upstream images as the **rss-curation** project in Compose Manager Plus. [Design and test results](curation_design.md)
 
 ## Xen deployment
 
@@ -11,6 +11,8 @@ The Compose file is at `/mnt/user/appdata/rss-curation/stack/compose.yaml`. Fres
 **Important** is also enabled for `reader`. Copy its private link from **Settings → User queries → Important** and edit its rules under **Extensions → LLM Classification → Custom feeds**. It starts with new or revised articles from subscriptions that apply reading rules.
 
 Xen runs the stock `freshrss/freshrss` image. Compose mounts the assembled PHP extension from `stack/.build/xExtension-LlmClassification` read-only. The pre-fork reader data, original classifier, stack and Compose Manager project are archived under `/mnt/user/appdata/rss-curation/backups/pre-classifier-fork-20261206T212627Z/`, alongside the original manifest and the archive checksum. Restoring that manifest and recreating only FreshRSS switches the reader back to the retained upstream extension.
+
+Xen’s reading subscriptions were deployed from commit `d85a6e2`. The cold backup immediately before cutover is `/mnt/user/appdata/rss-curation/backups/pre-reader-lists-20261206T224411Z/freshrss-stack.tar.gz`, with `SHA256SUMS` beside it. It contains the FreshRSS data, stack and Compose Manager project. The archive supports a point-in-time restore of both code and account data. Save newer reader activity before using it for recovery.
 
 ## How one article reaches the reader
 
