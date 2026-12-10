@@ -61,7 +61,8 @@ try {
 try {
 	$curl = curl_init((getenv('LLAMA_URL') ?: 'http://llama:8080') . '/v1/systemone');
 	curl_setopt_array($curl, [
-		CURLOPT_POST => true, CURLOPT_RETURNTRANSFER => true, CURLOPT_CONNECTTIMEOUT => 3, CURLOPT_TIMEOUT => 30,
+		CURLOPT_POST => true, CURLOPT_RETURNTRANSFER => true, CURLOPT_CONNECTTIMEOUT => 3,
+		CURLOPT_TIMEOUT => max(1, (int)(getenv('CURATION_DECISION_TIMEOUT') ?: 30)),
 		CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
 		CURLOPT_POSTFIELDS => json_encode(['state' => $article, 'questions' => $questions], JSON_THROW_ON_ERROR),
 	]);

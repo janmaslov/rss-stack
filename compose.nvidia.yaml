@@ -1,0 +1,11 @@
+# Layer on compose.local.yaml for hosts with NVIDIA container support.
+services:
+  llama:
+    image: ghcr.io/ggml-org/llama.cpp:server-cuda-b13024
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]

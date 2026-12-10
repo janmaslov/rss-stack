@@ -9,7 +9,7 @@ baseline=${LLM_BASELINE_DIR:-$classifier}
 for dir in "$classifier" "$baseline"; do
     [[ -f "$dir/metadata.json" ]] || { echo "Missing LLM Classification extension at $dir" >&2; exit 2; }
 done
-[[ -f "$root/xExtension-RssCuration/vendor/autoload.php" ]] || { echo "Install the locked Composer dependencies as described in README.md." >&2; exit 2; }
+[[ -f "$root/xExtension-RssCuration/vendor/autoload.php" ]] || { echo "Install the locked Composer dependencies as described in docs/maintenance.md." >&2; exit 2; }
 
 container=$("$engine" create --network none \
     -e CRON_MIN= -e 'INTERNAL_HOST_ALLOWLIST=127.0.0.1:8190 127.0.0.1:8189' \
@@ -57,3 +57,17 @@ if [[ ! "$baseline" -ef "$classifier" ]]; then
 fi
 "$engine" exec --user www-data "$container" php /tmp/curation-tests/multi-output.php
 "$engine" exec --user www-data "$container" php /tmp/curation-tests/editor-http.php
+
+# Exercise onboarding against the candidate fork, including a repeat after a user edit.
+"$engine" cp "$root/install" "$container:/tmp/curation-install"
+"$engine" exec --user www-data "$container" php cli/create-user.php --user onboarding --no-default-feeds
+"$engine" exec --user www-data "$container" php /tmp/curation-install/configure-reader.php onboarding
+"$engine" exec --user www-data "$container" sh -ec '
+    prompt=data/users/onboarding/extensions/LlmClassification/prompt.md
+    test "$(cat /tmp/curation-install/starting-prompt.txt)" = "$(cat "$prompt")"
+    sed -i "1cKeep: The article reports on open source software." "$prompt"
+    before=$(sha256sum "$prompt")
+    php /tmp/curation-install/configure-reader.php onboarding
+    test "$before" = "$(sha256sum "$prompt")"
+'
+echo "PASS  first-run setup installs the starter prompt and preserves subsequent reader edits"

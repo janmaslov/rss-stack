@@ -1,3 +1,5 @@
 .env
 /.build/
 /xExtension-RssCuration/vendor/
+.env.*
+*.gguf

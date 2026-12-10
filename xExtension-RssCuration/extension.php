@@ -118,6 +118,13 @@ final class RssCurationExtension extends Minz_Extension {
 			throw new RuntimeException('Article requires a public HTTP or HTTPS URL');
 		}
 		$token = getenv('CRAWL4AI_API_TOKEN') ?: '';
+		$tokenFile = getenv('CRAWL4AI_API_TOKEN_FILE');
+		if ($token === '' && $tokenFile) {
+			$token = trim((string)file_get_contents($tokenFile));
+			if ($token === '') {
+				throw new RuntimeException('Crawler token file is missing or empty');
+			}
+		}
 		$data = $this->post((getenv('CRAWL4AI_URL') ?: 'http://crawl4ai:11235') . '/crawl', [
 			'urls' => [$url],
 			'crawler_config' => ['type' => 'CrawlerRunConfig', 'params' => [

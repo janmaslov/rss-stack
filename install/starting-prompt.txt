@@ -1,0 +1,9 @@
+Keep: The main subject is video games, the games business, technology, the tech industry, web development, or Swiss public or local affairs.
+Skip: The main purpose is to sell or promote a product, workshop, subscription, or offer. Ignore advertising surrounding the article and keep independent tests with a sponsor disclosure.
+Skip: The author selects preferred games, shows or products and recommends which ones the reader should play, watch or buy, such as a best-of ranking, weekend picks, or a gift guide.
+Skip: The article mainly recycles a headline, sales claims, search phrases or interchangeable advice. It offers little concrete reporting, firsthand observation, useful explanation or specific evidence of its own.
+Skip: The main attraction is watching a playthrough, a personal opinion column about playing a game, tips or trivia for players, or routine patch notes about cosmetics, balance, fixes or challenges. Game reviews and announcements of substantial new playable content are outside this rule.
+--- Article ---
+Feed: {feed_name}
+Title: {title}
+Article: {content}

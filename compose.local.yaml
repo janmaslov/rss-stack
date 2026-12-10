@@ -1,0 +1,78 @@
+# Standalone install for Docker Desktop or Docker Engine with Compose.
+name: rss-curation-local
+services:
+  prepare:
+    image: ghcr.io/ggml-org/llama.cpp:server-b13024
+    volumes:
+      - model:/models
+      - crawler-key:/run/secrets
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        if [ ! -s /run/secrets/api_token ]; then
+          openssl rand -hex 32 > /run/secrets/api_token.tmp
+          chmod 444 /run/secrets/api_token.tmp
+          mv /run/secrets/api_token.tmp /run/secrets/api_token
+        fi
+        cd /models
+        file=vllm-d3-flash-Q4_K_M.gguf
+        if [ ! -s "$$file" ]; then
+          curl --fail --location --retry 3 --output "$$file.part" \
+            "https://huggingface.co/ggml-org/vllm-d3-flash-GGUF/resolve/1307737011b75c2d1f389243484296d9d6c54a4f/$$file"
+          echo "b8753da41b5170a884528940e4403d1a6bdef78de674f11b22358aeceea7750f  $$file.part" | sha256sum -c -
+          mv "$$file.part" "$$file"
+        fi
+
+  llama:
+    image: ghcr.io/ggml-org/llama.cpp:server-b13024
+    depends_on:
+      prepare:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    volumes:
+      - model:/models:ro
+    command: ["-m", "/models/vllm-d3-flash-Q4_K_M.gguf", "-np", "1", "-c", "4096", "-b", "4096", "-ub", "4096", "--host", "0.0.0.0", "--port", "8080", "--offline", "--no-webui"]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 10s
+      timeout: 5s
+      start_period: 5m
+
+  crawl4ai:
+    image: docker.io/unclecode/crawl4ai:0.9.6
+    depends_on:
+      prepare:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    shm_size: 1gb
+    volumes:
+      - crawler-key:/run/secrets:ro
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:11235/health"]
+      interval: 10s
+      timeout: 5s
+      start_period: 2m
+
+  freshrss:
+    build: .
+    depends_on:
+      llama:
+        condition: service_healthy
+      crawl4ai:
+        condition: service_healthy
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${FRESHRSS_PORT:-8080}:80"
+    volumes:
+      - reader:/var/www/FreshRSS/data
+      - crawler-key:/run/secrets:ro
+    environment:
+      CRON_MIN: "7,22,37,52"
+      INTERNAL_HOST_ALLOWLIST: "127.0.0.1:8189"
+      CRAWL4AI_API_TOKEN_FILE: /run/secrets/api_token
+      CURATION_DECISION_TIMEOUT: "120"
+
+volumes:
+  reader:
+  crawler-key:
+  model:

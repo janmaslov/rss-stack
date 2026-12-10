@@ -1,0 +1,14 @@
+**
+!Dockerfile
+!classifier-fork/
+!classifier-fork/**
+!decision-adapter/
+!decision-adapter/**
+!install/
+!install/configure-reader.php
+!install/starting-prompt.txt
+!xExtension-RssCuration/
+!xExtension-RssCuration/*.php
+!xExtension-RssCuration/*.phtml
+!xExtension-RssCuration/*.json
+!xExtension-RssCuration/composer.lock

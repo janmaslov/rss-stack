@@ -1,156 +1,71 @@
-# RSS curation for Xen
+# RSS Curation
 
-FreshRSS stores articles in SQLite and syncs publisher and custom subscriptions to NetNewsWire. A small FreshRSS extension retrieves full text for selected subscriptions using Crawl4AI and Readability. The LLM Classification extension sends the reader's rules to a PHP adapter, which calls D3 Flash through llama.cpp. The adapter uses FreshRSS's Apache process on loopback. Xen runs the three upstream images as the **rss-curation** project in Compose Manager Plus. [Design and test results](curation_design.md)
+Turn the websites you follow into a reading list you can open in a browser or sync to NetNewsWire. You subscribe to a publication once and tell the reader what interests you. For example, you could keep reporting on game studios and skip shopping roundups. You can give a second reading list, such as **Important**, its own rules.
 
-## Xen deployment
+FreshRSS is the reader. It collects articles from publishers’ RSS feeds and keeps the originals in your subscriptions. Crawl4AI can open an article in a browser when the publisher supplies only a summary. A decision model runs on your computer and selects stories for your lists. You can read the same article in several lists without downloading the publisher’s page again.
 
-Open **rss-curation** in Compose Manager Plus to manage and update the stack. The WebUI link uses `https://freshrss.xen.maslov.io`. The reverse proxy upstream is `http://192.168.1.9:8787`. Only FreshRSS publishes a host port. The project has autostart enabled.
+## Install it on your computer
 
-The Compose file is at `/mnt/user/appdata/rss-curation/stack/compose.yaml`. FreshRSS stores the database and settings under `/mnt/user/appdata/rss-curation/freshrss`. The reading account is `reader`. NetNewsWire accounts connected to FreshRSS receive Curated and enabled custom subscriptions under **Reading lists**. Private RSS links in **Settings → User queries** are also available for standalone readers. Treat those links as passwords.
+Docker runs the reader, browser and model for you. Docker Compose starts them together. You’ll need internet access for the first download and enough memory for the model and the browser to run together. The model download alone is **6.6 GB**. Allow additional disk space for Docker’s images and your articles. If you’re using Docker Desktop with a memory limit, **12 GB available to Docker** is a practical starting point for CPU mode.
 
-**Important** is also enabled for `reader`. Copy its private link from **Settings → User queries → Important** and edit its rules under **Extensions → LLM Classification → Custom feeds**. It starts with new or revised articles from subscriptions that apply reading rules.
-
-Xen runs the stock `freshrss/freshrss` image. Compose mounts the assembled PHP extension from `stack/.build/xExtension-LlmClassification` read-only. The pre-fork reader data, original classifier, stack and Compose Manager project are archived under `/mnt/user/appdata/rss-curation/backups/pre-classifier-fork-20261206T212627Z/`, alongside the original manifest and the archive checksum. Restoring that manifest and recreating only FreshRSS switches the reader back to the retained upstream extension.
-
-Xen’s reading subscriptions were deployed from commit `d85a6e2`. The cold backup immediately before cutover is `/mnt/user/appdata/rss-curation/backups/pre-reader-lists-20261206T224411Z/freshrss-stack.tar.gz`, with `SHA256SUMS` beside it. It contains the FreshRSS data, stack and Compose Manager project. The archive supports a point-in-time restore of both code and account data. Save newer reader activity before using it for recovery.
-
-## How one article reaches the reader
-
-1. **FreshRSS fetches the subscription’s RSS or Atom feed.** The feed supplies the article identity, title, link and initial body. FreshRSS runs its `EntryBeforeInsert` hook when it imports a new or revised story. Extensions can change that entry before FreshRSS saves it. [FreshRSS extension hooks](https://freshrss.github.io/FreshRSS/en/developers/03_Backend/05_Extensions.html)
-2. **RSS Curation runs first, at priority −10.** The **Retrieve full text** switch belongs to the subscription under **Extensions → RSS Curation**. When enabled, our extension posts the article link to Crawl4AI’s `/crawl` endpoint. Crawl4AI runs a browser and returns rendered HTML. In the FreshRSS container, FiveFilters Readability extracts the article and FreshRSS sanitizes it. The extension retains the original feed body when substituting a reading copy. It also marks the entry for classification or automatic inclusion according to the feed and category settings. [Extension implementation](xExtension-RssCuration/extension.php)
-3. **LLM Classification runs the Curated rules at priority 0.** Its FreshRSS search filter selects the entries marked for classification. It fills in the user’s prompt with the feed name, title and up to 4,000 characters of article text. Its configured Chat Completions URL points to a PHP endpoint on FreshRSS’s loopback interface. [Upstream classifier](https://github.com/FreshRSS/Extensions/tree/b7185834c086fc558665aa4911b08992aa8cbb74/xExtension-LlmClassification)
-4. **The decision adapter translates that HTTP call.** FreshRSS’s existing Apache server handles `127.0.0.1:8189/v1/chat/completions`. The PHP handler turns each applicable Keep or Skip line into a yes/no question and sends the article and questions to llama.cpp at `/v1/systemone`. It returns one tag in the chat response format the upstream extension expects. The model and browser each run in their own upstream container. [PHP handler](decision-adapter/decision.php) · [Apache listener](decision-adapter/apache.conf) · [llama.cpp decision API](https://huggingface.co/blog/ggml-org/decision-models-in-llamacpp)
-5. **FreshRSS stores and publishes the result.** The upstream extension applies the decision tag. RSS Curation runs again at priority +10 to flag missing decisions and restore the publisher hash, so a later refresh can recognize an unchanged entry. FreshRSS stores the entry in SQLite. Its native **Curated** saved query serves the RSS feed and honors the manual **Include** and **Exclude** labels. [Publication settings](#publish-to-netnewswire)
-
-Compose mounts RSS Curation, the decision adapter and the assembled LLM Classification fork into the stock FreshRSS image. The fork keeps the upstream extension directory name so FreshRSS can use the reading account’s existing classifier settings. [Compose mounts](compose.yaml)
-
-## Prepare the stack
-
-1. Set `RSS_PROJECT_DIR` to the absolute path of this project and `RSS_APPDATA` to the persistent data directory in Compose Manager Plus. Choose a random `CRAWL4AI_API_TOKEN` in the project environment. The operator will publish FreshRSS at the root of a dedicated HTTPS subdomain through the existing reverse proxy. Set `FRESHRSS_BIND` and `FRESHRSS_PORT` to a backend address reachable by that proxy. The default binding is loopback. Crawl4AI and llama.cpp communicate over the private Compose network. For the first import, add the line `CRON_MIN=` to the project environment so that scheduled refreshes wait while you configure subscriptions. [FreshRSS Docker settings](https://github.com/FreshRSS/FreshRSS/blob/1.31.0/Docker/README.md#cron-job-to-automatically-refresh-feeds)
-2. Download the tested D3 Flash Q4_K_M file into `$RSS_APPDATA/models/`. The model service uses one NVIDIA GPU and one inference slot. [Model download](https://huggingface.co/ggml-org/vllm-d3-flash-GGUF/blob/1307737011b75c2d1f389243484296d9d6c54a4f/vllm-d3-flash-Q4_K_M.gguf)
-3. From the project directory on the Compose host, build the classifier before starting FreshRSS. The builder uses Bash, Git, GNU tar and GNU coreutils. It fetches the pinned FreshRSS/Extensions commit, applies `classifier-fork/integration.patch` relative to the extension root, and copies the contents of `classifier-fork/additions/` into that root. The package includes the upstream repository’s `LICENSE` and records the resolved commit in `.rss-curation-upstream-revision`. [Upstream pin](classifier-fork/upstream-revision)
+1. Install and start Docker Desktop on Windows, macOS or Linux. On a Linux server, Docker Engine with the Compose plugin also works. [Docker installation guide](https://docs.docker.com/compose/install/)
+2. Download the **ZIP** archive from this Forgejo repository and extract it. Open a terminal in the extracted folder containing `compose.local.yaml`. On Windows you can right-click the folder and choose **Open in Terminal**. To check that Docker is ready, type `docker compose version` and press Enter.
+3. Start the reader with the command below. The first run builds the reader and downloads and verifies the model. Give it time to finish. Later starts reuse the download.
 
    ```sh
-   ./classifier-fork/build.sh
+   docker compose -f compose.local.yaml up -d --build
    ```
 
-   For an offline build, run `./classifier-fork/build.sh --repo "$RSS_APPDATA/Extensions"` with an existing Git checkout containing the pinned extension and license objects. The builder reads committed files regardless of the checkout’s working tree. Compose mounts the ignored `.build/xExtension-LlmClassification/` directory read-only by default. An existing installation can retain its previous classifier when adopting this Compose file by setting `LLM_EXTENSION_DIR` to its absolute extension directory before recreating FreshRSS.
-
-4. From the project directory, install the locked PHP dependencies for Readability.
+   **Have an NVIDIA GPU configured for Docker?** You can use this command in step 3 and whenever you start or update the reader. It gives llama.cpp access to one GPU. It uses the same account, subscriptions and model files as the CPU command. Use the CPU command for other setups, including Docker Desktop on macOS. [Docker GPU setup](https://docs.docker.com/compose/how-tos/gpu-support/)
 
    ```sh
-   docker run --rm -v "$PWD/xExtension-RssCuration:/app" -w /app composer:2 install --no-dev --no-plugins --no-scripts --prefer-dist
+   docker compose -f compose.local.yaml -f compose.nvidia.yaml up -d --build
    ```
 
-5. Start [compose.yaml](compose.yaml), complete the FreshRSS installer with SQLite, and enable API access under **Administration → Authentication**. Enable **RSS Curation** and **LLM Classification** for the reading user. In **LLM Classification**, apply the following settings before the initial feed refresh. The saved prompt is editable inside FreshRSS.
+   On Linux, run `nvidia-smi` on the host after startup and look for `llama-server` using GPU memory to confirm acceleration.
 
-   | Setting | Value |
-   | --- | --- |
-   | API URL | `http://127.0.0.1:8189/v1` |
-   | API key | Leave empty |
-   | Model | `d3-flash` |
-   | User prompt | Copy the starting prompt from the [editable rules](curation_design.md#steering-decisions) |
-   | Max content length | 4000 characters of article text for classification. FreshRSS retains the complete reading copy. |
-   | Timeout | 40 seconds |
-   | Enable tagging | On |
-   | Tag prefix | `rss-curation-decision-` |
-   | Allowed tags | `include` and `exclude`, on separate lines |
-   | Search filter | `#rss-curation-classify` |
+4. Open **[FreshRSS on this computer](http://localhost:8080)**. Choose your language, continue past the system checks, and select **SQLite** for the database. Create a username and password and finish the wizard.
+5. In the same terminal, run the command below once. It enables the two extensions for the account you just created, installs the starter reading rules and creates **Curated**. You can run it again safely. If you later create a second account, add its username at the end of the command.
 
-## Subscriptions
+   ```sh
+   docker compose -f compose.local.yaml exec --user www-data freshrss php /opt/configure-reader.php
+   ```
 
-Import [subscriptions.opml](subscriptions.opml) in FreshRSS. It adds all 20 subscriptions in five editable subject categories. FreshRSS also supplies its own **FreshRSS releases** subscription under **Uncategorized** on a standard installation.
+## Try your first subscription
 
-On a fresh account, the starting choices below take 12 saves under **Extensions → RSS Curation**. Set the **Personal blogs** category to **Always include**. Set the **VideoCardz** subscription to **Always include**. Enable **Retrieve full text** for Josh Comeau and the nine publications in the last table row, saving each subscription with **Use category default** selected. The other subscriptions already have their intended defaults.
+Sign in to FreshRSS, choose **Subscription management → Add a feed**, and enter a publisher’s feed address. For example, `https://www.smashingmagazine.com/feed/` carries web development and design articles. Start with one publication so you can see how your rules work. You can also import the optional collection of 20 publications under **Subscription management → Import / export**. [Example subscription file](examples/subscriptions.opml)
 
-Once the settings are in place, remove the `CRON_MIN=` line and apply the stack in Compose Manager Plus. The default schedule checks for feeds due for refresh every 15 minutes. You can also refresh immediately in FreshRSS.
+Open the publisher in the sidebar to see its articles. Open **Reading lists → Curated** to see the selections after refresh. An empty list can mean none of the stories matched. An ordinary publisher subscription, its category and **All articles** still contain the originals. The reader checks for feeds due for refresh every 15 minutes while Docker is running.
 
-For individual subscriptions added later, use FreshRSS’s standard **Add feed** form. The first batch arrives immediately with native RSS text and inherits the selected category’s reading rules. New categories apply reading rules by default. Enabling **Retrieve full text** afterward applies to new or revised stories on subsequent refreshes.
+| What you want to change | Where to do it in FreshRSS |
+| --- | --- |
+| Change what goes into Curated | Open **Settings → Extensions → LLM Classification** and edit **User prompt**. Write one `Keep:` or `Skip:` line per rule above the article separator. Keep the separator and placeholders in place. A matching Skip takes priority. |
+| Create an Important list or another subscription | In the same extension, open **Custom feeds**, give the list a name and reading rules, select its sources, preview the results, then save and enable it. **Shared rules** accepts exclusions that apply to every classified list. |
+| Retrieve full text from a publisher | Under **Settings → Extensions → RSS Curation**, find the subscription, select **Retrieve full text**, and save. The initial import uses the feed text. New or revised articles can then use the public webpage. |
+| Keep every post from a favourite blog in Curated | Choose **Always include** for the subscription or its category in **RSS Curation**. |
+| Correct a selection | Apply the **Include** or **Exclude** label to the original in FreshRSS. Include adds it to Curated. Exclude removes it from all reading lists on refresh. |
 
-Suggested starting choices from the feed trial follow. Adjust each publication independently as its feeds change.
+Rule edits affect new or revised stories. The custom-feed preview can test a draft against up to five stored articles. For an example of the rule format, see the [starter prompt](install/starting-prompt.txt).
 
-| Subscriptions | Retrieve full text | Reading rules |
-| --- | --- | --- |
-| jama.me, arslan.io, Hypercritical, Marco.org | Off | Personal blogs category set to Always include |
-| Josh Comeau | On | Inherit Personal blogs |
-| Game Informer, Siliconera, Stratechery, Smashing Magazine, Daring Fireball | Off | Apply |
-| VideoCardz | Off | Always include the publisher’s RSS summary |
-| Wccftech, Game Developer, GamesIndustry.biz, heise, CSS-Tricks, LTT Labs, Hacker News, SRF, 20 Minuten | On | Apply |
+## Read in NetNewsWire
 
-All 20 source feeds have returned entries in local tests. VideoCardz publishes a summary feed at `/rss-feed`. Enable Always include for this subscription to read the native summaries and open the publisher’s links for the full articles. [Publisher’s RSS guidance](https://videocardz.com/pixel/amd-deploys-war-room-to-monitor-our-website-for-leaks) [VideoCardz terms](https://videocardz.com/terms-of-use)
-
-Daring Fireball retains its native commentary. Stratechery uses the public feed body. Hacker News uses the linked article when available. Publisher access restrictions can limit full-text retrieval.
-
-Game Informer uses the full RSS feed so announcements filed as previews and historical features can qualify. All classified publications use the same five reading rules, including the rules for gameplay coverage, factual release catalogs and articles that repeat sales claims. [Editable reading rules and feed comparisons](curation_design.md#steering-decisions)
-
-## Publish to NetNewsWire
-
-Connect NetNewsWire using its **FreshRSS** account type, with the Reader API endpoint `https://freshrss.xen.maslov.io/api/greader.php`, your username and your API password. On sync, the account receives **Curated** and each enabled custom feed in **Reading lists**. The classifier editor creates and renames these subscriptions. Disabling or deleting a list withdraws it from the account. Re-enabling it recreates its subscription from the stored selections.
-
-After a publisher refresh, the extension evaluates the saved queries against stored entries. Each selected article gets a reader entry linked to the publisher ID. Shared lists reuse the stored body and decision. A matching article can appear multiple times in All Unread. NetNewsWire’s individual and batch read/unread actions propagate across the linked entries at sync. Readers that use the separate Google Reader `mark-all-as-read` command update only the targeted stream.
-
-Manual **Include** and **Exclude** on an original take effect in the subscriptions at the next refresh. Applying either label to a copy forwards it to its publisher original at refresh. Exclude withdraws all matching copies from the server. A starred copy transfers its bookmark to the existing publisher original when withdrawn, including on list retirement. Previously downloaded items can remain in a client’s local archive.
-
-### Standalone RSS links
-
-**Curated** uses the reading account’s main rules. To add **Important** as a second subscription, open **Extensions → LLM Classification → Custom feeds**, preview its rules against stored articles, and save it. Each output has its own private RSS URL. [Curated and Important workflow](curation_design.md)
-
-Create FreshRSS labels named **Include** and **Exclude**. In the main view, select all articles including read ones, run this search, and bookmark it as **Curated**.
+You can use FreshRSS for setup and do your daily reading in another app. In FreshRSS, enable API access under **Administration → Authentication**, then set an **API password** under **Settings → Profile**. In NetNewsWire, add a **FreshRSS** account using your username, that API password and the address below. Sync the account. Curated and your enabled custom feeds appear as subscriptions under **Reading lists**. [FreshRSS reader API guide](https://freshrss.github.io/FreshRSS/en/users/06_Mobile_access.html)
 
 ```text
-(!label:"Exclude" #rss-curation-always) OR (!label:"Exclude" #rss-curation-classify #rss-curation-decision-include) OR (!label:"Exclude" label:"Include")
+http://localhost:8080/api/greader.php
 ```
 
-Set the FreshRSS base URL to the dedicated HTTPS origin. For example, with `rss.example.org` standing in for the actual hostname, the command is `docker compose exec --user www-data freshrss php cli/reconfigure.php --base-url https://rss.example.org`. Enable RSS sharing for **Curated** under **Settings → User queries**. Check that the private URL begins with `https://rss.example.org/api/query.php` on your actual hostname. The link contains a subscription token and can be used by NetNewsWire away from home.
+That address works on the computer running Docker. For a phone or another computer, use the HTTPS address provided by the person hosting the service, followed by `/api/greader.php`. For readers that take ordinary RSS URLs, FreshRSS can share a list under **Settings → User queries**. Anyone with a private share link can read that list.
 
-Append `&nb=100` to the link when subscribing in NetNewsWire. This requests the most recent 100 matching stories and lets you keep your preferred page size in the FreshRSS interface. A larger window helps a reader catch up after a busy feed refresh. [FreshRSS shared-query parameters](https://freshrss.github.io/FreshRSS/en/users/user_queries.html#additional-parameters-for-shared-user-queries)
+## Stop, update or troubleshoot
 
-**Include** makes an individual story eligible for the shared feed at its original position. To find an older inclusion outside the feed window, open the **Include** label in FreshRSS. **Exclude** takes precedence when both labels are present. Removing the labels restores the automatic decision. Editing the reading rules affects future classifications. A publisher revision can trigger a new classification of an existing story.
+- **Stop reading for a while.** Run `docker compose -f compose.local.yaml stop`. Articles, settings and the downloaded model live in Docker volumes and survive a stop or container replacement. Use your step 3 command to start again.
+- **Update.** Back up the reader volume, download the updated project from Forgejo, and repeat step 3 from the new folder. Both install commands use the same Compose project name to find your data. [Backup and maintenance instructions](docs/maintenance.md)
+- **The page won’t open.** Check `docker compose -f compose.local.yaml ps -a`. The `prepare` service should finish with exit code 0. See `docker compose -f compose.local.yaml logs --tail 30 prepare llama crawl4ai` for download, memory or startup errors. If port 8080 is already in use, create a file named `.env` beside `compose.local.yaml` containing `FRESHRSS_PORT=8081`, repeat step 3 and use port 8081 in your browser and reader.
+- **A story is missing.** Open the publisher subscription, switch to all articles, and look for the story there. The search `#rss-curation-failed-crawl OR #rss-curation-failed-classification` finds articles whose retrieval or decision failed. You can label one **Include** to read it in Curated.
 
-To review your selection in FreshRSS, open **All articles**, show both read and unread stories, and search for `search:Curated`. Searching for `!search:Curated` shows the other stored articles, including automatic exclusions and processing failures. You can apply **Include** or **Exclude** from either view.
+## Hosting options
 
-An external reader can keep a story it already downloaded. In the Newsboat test, marking a story **Exclude** removed it from FreshRSS’s shared feed, and a new subscriber never received it. The existing subscriber kept its cached copy. Marking an eligible older story **Include** delivered it on the existing subscriber’s next refresh.
+The desktop install opens the reader only on your computer. For a shared server, the repository also includes a Compose Manager Plus setup with persistent host directories and a reverse-proxy option. The Dockerfile builds FreshRSS with the extensions and decision adapter. Compose runs Crawl4AI and llama.cpp from their own images so each can use its upstream runtime. [Server setup and compatibility tests](docs/maintenance.md)
 
-Search for `#rss-curation-failed-crawl OR #rss-curation-failed-classification` to see individual failures. FreshRSS retains the available reading copy, including the last successful extraction on a failed revision at the same URL. Feed retrieval failures appear in the feed status and logs. To see the model's per-rule choices and probabilities, set `CURATION_LOG_SCORES=1` and recreate the reader. Those diagnostics go to the FreshRSS container log.
-
-If the rules and article exceed the model’s input limit, the adapter logs the size and FreshRSS holds that article for review. Shortening the rules or lowering **Max content length** applies to future classifications. You can label the held article **Include** to publish its full reading copy.
-
-## Updates and backups
-
-Back up the FreshRSS data directory, the project, and its environment to preserve articles, processing settings, labels and the shared feed URL. The starter OPML contains the subscriptions and their categories. The FreshRSS data directory holds the per-publication retrieval settings, reading preferences and manual decisions.
-
-Compose Manager Plus can pull updates for all three services using their configured tags. Crawl4AI publishes stable releases as `latest`. On 6 December 2026 its Linux amd64 image matched the tested `0.9.6` image. The classifier pin, fork sources and Composer lock are separately versioned. After an update, refresh a full-text subscription and a native subscription, then check their stories in the shared RSS feed. [Crawl4AI image tags](https://docs.crawl4ai.com/core/self-hosting/#docker-hub-versioning-explained)
-
-### Update the classifier fork
-
-Choose the upstream commit in a local FreshRSS/Extensions repository. From this project, build it alongside the current package and run the FreshRSS compatibility check against that exact directory. This example uses the local repository’s `origin/main` ref.
-
-```sh
-upstream=/path/to/FreshRSS-Extensions
-revision=$(git -C "$upstream" rev-parse --verify 'origin/main^{commit}')
-candidate="$PWD/.build/candidates/$revision/xExtension-LlmClassification"
-./classifier-fork/build.sh --repo "$upstream" --revision "$revision" --output "$candidate" &&
-  LLM_BASELINE_DIR="$PWD/.build/xExtension-LlmClassification" LLM_EXTENSION_DIR="$candidate" \
-    bash tests/check-freshrss.sh freshrss/freshrss:latest
-```
-
-Set `LLM_BASELINE_DIR` to the current classifier directory to rehearse the switch on a populated test account. For an installation using the original upstream checkout, use `$RSS_APPDATA/Extensions/xExtension-LlmClassification` as the baseline.
-
-Rerunning the same build verifies the existing directory and leaves it untouched. A different or locally edited output requires a fresh `--output` path. Use a new candidate directory when changing the patch or additions against the same upstream commit. If the patch fails, review the upstream changes, update the patch against the extension root (for example, `a/extension.php` and `b/extension.php`), and rerun the build and compatibility check.
-
-After the candidate passes, record its full commit in `classifier-fork/upstream-revision` for future installs. Build the tested package on the Compose host with the same fork sources. Set the project environment’s `LLM_EXTENSION_DIR` to that package’s absolute path and recreate FreshRSS. Keep the previous directory and its environment setting until the shared-feed check passes. To roll back the classifier, select the previous directory and recreate FreshRSS.
-
-### Check a FreshRSS update locally
-
-With the locked Composer dependencies installed, point the runner at the assembled classifier you intend to deploy. From this project, pull the candidate Apache image and run the check against it.
-
-```sh
-docker pull freshrss/freshrss:latest
-LLM_EXTENSION_DIR="$PWD/.build/xExtension-LlmClassification" bash tests/check-freshrss.sh freshrss/freshrss:latest
-```
-
-You can pass a release tag or image digest to test a specific build. Set `CONTAINER_ENGINE=podman` to use Podman. The runner copies the extensions and adapter into a disposable container with a fresh SQLite database and loopback networking only. It removes the test container and its anonymous volumes on exit.
-
-The runner uses deterministic HTTP fixtures for the browser and model. It checks all four processing modes, full-text markup and captions, publisher revisions, and the shared RSS response after manual labels. With a separate baseline directory, it switches the classifier on a populated account and checks the existing entries, reader state, labels, settings and private Curated feed. A live feed refresh remains the check for changes to Crawl4AI, llama.cpp or publisher pages. [Test runner](tests/check-freshrss.sh)
-
-The custom-feed tests check independent Curated and Important decisions, overlapping articles fetched once, and failures isolated to the affected output. They verify preview against stored articles, source selection, manual Include and Exclude, and private URL behavior across rename, token rotation, disable, re-enable and deletion. An HTTP test signs in, creates and renames a feed through the editor, and finds it on FreshRSS’s Queries page. [Custom-feed checks](tests/multi-output.php) · [Editor form check](tests/editor-http.php)
+PikaPods offers its catalogue version of FreshRSS. Its hosted FreshRSS install supports extensions through SFTP. This project also needs a browser service and a model server, so the complete installation here uses a host that runs Docker Compose. [FreshRSS on PikaPods](https://help.pikapods.com/apps/freshrss) · [PikaPods app policy](https://help.pikapods.com/faq/apps)
